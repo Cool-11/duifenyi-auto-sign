@@ -59,6 +59,52 @@ class ManualCodeTest(BridgeTestBase):
         self.assertIsNone(self.bridge._take_manual_code())
 
 
+class SettingsMigrationTest(unittest.TestCase):
+    """覆盖安装：旧 ini 里的旧默认值必须被新版默认值替换，否则「换了新版也没变」。"""
+
+    def _write_legacy_ini(self, path: Path, **extra) -> None:
+        values = {
+            "headcount_ratio": "0.2",
+            "headcount_deadline_s": "45.0",
+            "error_backoff_max_s": "60.0",
+            "poll_min_s": "4.0",
+        }
+        values.update({k: str(v) for k, v in extra.items()})
+        lines = ["[SETTINGS]"] + [f"{k} = {v}" for k, v in values.items()]
+        path.write_text("\n".join(lines) + "\n", "utf-8")
+
+    def test_legacy_values_are_replaced_by_new_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = Path(tmp) / "duifenyi.ini"
+            self._write_legacy_ini(ini)
+            bridge = Bridge(Settings(ini_filename=str(ini)))
+            values = bridge.get_settings()["values"]
+            self.assertEqual(values["headcount_ratio"], 0.0)
+            self.assertAlmostEqual(values["headcount_deadline_s"], 20.0)
+            self.assertAlmostEqual(values["error_backoff_max_s"], 15.0)
+            # 与默认值无关的用户设置必须保留
+            self.assertAlmostEqual(values["poll_min_s"], 4.0)
+            # 迁移后写回版本号，避免每次启动都重置
+            self.assertIn("cfg_ver = 2", ini.read_text("utf-8"))
+
+    def test_user_tuned_value_survives_after_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = Path(tmp) / "duifenyi.ini"
+            self._write_legacy_ini(ini, cfg_ver="2", headcount_ratio="0.35")
+            bridge = Bridge(Settings(ini_filename=str(ini)))
+            self.assertAlmostEqual(
+                bridge.get_settings()["values"]["headcount_ratio"], 0.35
+            )
+
+    def test_diagnose_requires_login(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = Path(tmp) / "duifenyi.ini"
+            bridge = Bridge(Settings(ini_filename=str(ini)))
+            result = bridge.diagnose()
+            self.assertFalse(result["ok"])
+            self.assertIn("登录", result["message"])
+
+
 class StateTest(BridgeTestBase):
     def test_state_defaults(self) -> None:
         state = self.bridge.get_state()

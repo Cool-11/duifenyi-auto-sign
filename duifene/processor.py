@@ -87,7 +87,17 @@ class ActivityProcessor:
             self._mark(course, aid, "已超过签到结束时间")
             return Outcome.SKIPPED
         age = activity.age_seconds()
+        first_sight = aid not in self._first_seen
         elapsed = self._elapsed(aid)
+        if first_sight:
+            # 「到底有没有检测到」是排错的第一分叉点：这一行保证每次新活动都有痕迹，
+            # 与后面「提交失败」的日志区分开。
+            remain = activity.remaining_seconds()
+            tail = f"，剩余 {remain} 秒" if remain is not None else ""
+            self._log(
+                f"课程: {course.name} 检测到签到活动 {aid}"
+                f"（类型 {activity.type or '?'}{tail}）"
+            )
         if age is None:
             # 时间戳解析不出来不是致命问题，但会让「旧活动」判断失效，留一条痕
             self._notice(

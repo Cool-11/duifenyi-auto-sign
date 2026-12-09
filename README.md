@@ -4,7 +4,7 @@
 窗口里，并支持对**本人账号**下的签到活动做提交。用 Python + pywebview 写成，界面
 是本地页面，只有你打开程序时才会连对分易服务器。
 
-![version](https://img.shields.io/badge/version-1.6.2-orange)
+![version](https://img.shields.io/badge/version-1.6.3-orange)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-blue)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
@@ -54,7 +54,7 @@
 ```bash
 pip install -r requirements.txt      # requests + pywebview
 python main.py                       # 源码运行
-python -m unittest discover -s tests # 87 项离线测试，不联网
+python -m unittest discover -s tests # 90 项离线测试，不联网
 python build_release.py --build      # 构建并生成「干净」发布包
 ```
 

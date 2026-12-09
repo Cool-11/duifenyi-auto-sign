@@ -26,6 +26,19 @@ PERSISTABLE_FIELDS: tuple[str, ...] = (
 # 派生字段：随其它字段联动计算，不接受用户直接设置，但同样持久化。
 DERIVED_FIELDS: tuple[str, ...] = ("verify_tls",)
 
+# 配置版本：写在 ini 的 ``[SETTINGS] cfg_ver`` 上。
+# 1.6.2 调整了三个门禁默认值，而 ini 里的旧值会原样覆盖代码里的新默认值——
+# 覆盖安装（把新包解压到旧目录）的人因此永远用着旧行为。升级时按版本号丢掉
+# 这几项、改用新默认值，是唯一能让「换了新版就生效」的办法。
+CFG_VERSION = 2
+CFG_VERSION_KEY = "cfg_ver"
+# 升级时需要重置为默认值的字段（仅限默认值变过的项）
+MIGRATED_FIELDS: tuple[str, ...] = (
+    "headcount_ratio",
+    "headcount_deadline_s",
+    "error_backoff_max_s",
+)
+
 # 各可持久化字段的取值闭区间 (下限, 上限)；未列出的字段不做范围校验。
 SETTING_LIMITS: dict[str, tuple[float, float]] = {
     "poll_min_s": (0.5, 60.0),

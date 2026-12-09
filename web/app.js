@@ -371,6 +371,13 @@
       });
     });
 
+    // 自检：把登录态、当前签到、人数、教室坐标写进日志，方便判断卡在哪一环
+    $("diagBtn").addEventListener("click", function () {
+      api.diagnose().then(function (r) {
+        toast(r.message, r.ok ? "success" : "error");
+      });
+    });
+
     // 课程切换
     $("courseSelect").addEventListener("change", function () {
       if (!this.value) return;

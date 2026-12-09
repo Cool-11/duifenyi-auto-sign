@@ -20,7 +20,15 @@ from .processor import ActivityProcessor
 from .rate_limit import RateLimiter
 from .runlog import FileLog, default_log_path
 from .session_watch import SessionKeeper
-from .settings import DERIVED_FIELDS, PERSISTABLE_FIELDS, SETTING_LIMITS, Settings
+from .settings import (
+    CFG_VERSION,
+    CFG_VERSION_KEY,
+    DERIVED_FIELDS,
+    MIGRATED_FIELDS,
+    PERSISTABLE_FIELDS,
+    SETTING_LIMITS,
+    Settings,
+)
 from .watcher import Watcher
 
 # 日志级别推断关键字（顺序即优先级）。
@@ -47,7 +55,7 @@ class Bridge:
         # 界面日志同步落盘：windowed 构建没有 stderr，内存日志关窗即失，
         # 没有文件就无从排查「签不上」这类问题。
         self._file_log = FileLog(default_log_path())
-        self._load_persisted_settings()
+        self._settings_migrated = self._load_persisted_settings()
         self._limiter = RateLimiter(settings, self._log)
         self._session = self._build_session(settings)
         self._window: Any = None  # 由 main.py 注入，用于窗口控制（无边框模式）
@@ -87,15 +95,30 @@ class Bridge:
         session.verify = self._settings.verify_tls
         session.proxies = self._settings.proxies or {}
 
-    def _load_persisted_settings(self) -> None:
-        """从 ini 的 `[SETTINGS]` 段加载已保存的运行参数。
+    def _load_persisted_settings(self) -> bool:
+        """从 ini 的 `[SETTINGS]` 段加载已保存的运行参数；返回是否执行了升级迁移。
 
-        ini 中同时存有派生字段（如 ``verify_tls``），而 :meth:`Settings.apply`
-        拒绝直接设置派生字段；故先滤除派生字段，只提交可编辑字段。
+        ini 里的值优先级高于代码默认值，所以「覆盖安装新版本」时旧值会一直生效，
+        新默认值等于没改。这里按 ``cfg_ver`` 做一次迁移：版本较旧的配置文件会丢掉
+        :data:`MIGRATED_FIELDS` 中的项，改用当前默认值，然后写回新版本号。
+
+        同时滤除派生字段（如 ``verify_tls``）：:meth:`Settings.apply` 拒绝直接
+        设置派生字段，提交它们会导致整批不写入。
         """
         saved = self._store.load_settings()
         if not saved:
-            return
+            return False
+        raw_version = saved.pop(CFG_VERSION_KEY, None)
+        try:
+            saved_version = (
+                int(float(raw_version)) if raw_version is not None else 1
+            )
+        except (TypeError, ValueError):
+            saved_version = 1
+        migrated = saved_version < CFG_VERSION
+        if migrated:
+            for key in MIGRATED_FIELDS:
+                saved.pop(key, None)
         editable = {
             key: value
             for key, value in saved.items()
@@ -103,6 +126,11 @@ class Bridge:
         }
         if editable:
             self._settings.apply(editable)
+        if migrated:
+            values = self._settings.persistable_values()
+            values[CFG_VERSION_KEY] = CFG_VERSION
+            self._store.save_settings(values)
+        return migrated
 
     @staticmethod
     def _level_of(text: str) -> str:
@@ -253,6 +281,11 @@ class Bridge:
             self._store.clear_legacy_login()
             self._log(f"程序启动 v{__version__}，日志文件：{self._file_log.path}")
             self._log(self._network_mode_text())
+            if self._settings_migrated:
+                self._log(
+                    "检测到旧版配置，已把人数门禁的默认值升级为新版"
+                    "（占比门槛 0，兜底 20 秒，异常退避 15 秒）"
+                )
             if self._api.is_authenticated:
                 message = self._refresh_courses()
             elif saved is not None:
@@ -340,6 +373,78 @@ class Bridge:
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "message": f"退出失败：{exc!s}"}
 
+    def diagnose(self) -> dict[str, Any]:
+        """界面「自检」：把登录态、课程、当前签到、人数、教室坐标逐项写进日志。
+
+        「签不上」时需要的证据就是这几项，而打包版没有控制台、用户也未必会跑命令行
+        脚本，所以做成一个按钮。网络请求放后台线程，避免把界面卡住。
+        """
+        try:
+            if not self._api.is_authenticated:
+                return {"ok": False, "message": "请先登录，再点自检"}
+            if self._course is None:
+                return {"ok": False, "message": "还没有选中课程"}
+            threading.Thread(
+                target=self._diagnose_worker,
+                name="duifenyi-diagnose",
+                daemon=True,
+            ).start()
+            return {"ok": True, "message": "自检已开始，结果写在下方日志"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"自检失败：{exc!s}"}
+
+    def _diagnose_worker(self) -> None:
+        """自检的实际执行体（后台线程，只写日志、不碰界面）。"""
+        course = self._course
+        identity = self._api.identity
+        self._log("—— 自检开始 ——")
+        self._log(
+            f"版本 {__version__}，登录账号 {identity.account if identity else '未知'}"
+        )
+        if course is not None:
+            self._log(
+                f"当前课程：{course.name}"
+                f"（courseID={course.course_id}，classID={course.class_id}），"
+                f"课程列表共 {len(self._courses)} 项"
+            )
+            try:
+                activity = self._api.fetch_active_activity(course.course_id)
+            except Exception as exc:  # noqa: BLE001
+                activity = None
+                self._log(f"读取当前签到失败：{exc!s}")
+            if activity is None:
+                self._log(
+                    "当前没有进行中的签到。若老师此刻正在发签到，通常是「监控课程」"
+                    "选错了（同一门课有多个教学班时容易选到别的班）"
+                )
+            else:
+                remain = activity.remaining_seconds()
+                self._log(
+                    f"检测到签到：ID={activity.id} 类型={activity.type} "
+                    f"剩余={remain if remain is not None else '未知'} 秒 "
+                    f"已出勤={activity.attended}"
+                )
+                self._log(
+                    f"签到码={activity.code!r} "
+                    f"二维码令牌={'有' if activity.qr_token else '无'} "
+                    f"roomID={activity.room_id!r}"
+                )
+                try:
+                    signed, total = self._api.fetch_headcount(activity.id)
+                    self._log(f"人数：已参与 {signed}/{total}")
+                except Exception as exc:  # noqa: BLE001
+                    self._log(f"人数读取失败（不影响签到）：{exc!s}")
+                try:
+                    coordinates = self._api.fetch_room_coordinates(activity)
+                    self._log(
+                        f"教室坐标：经度 {coordinates[0]} 纬度 {coordinates[1]}"
+                        if coordinates is not None
+                        else "教室坐标：无（该签到未绑定教室，定位签到无法提交）"
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    self._log(f"教室坐标读取失败：{exc!s}")
+        self._log("—— 自检结束，把以上几行发给开发者即可定位 ——")
+
     def select_course(self, course_id: str) -> dict[str, Any]:
         """切换当前课程。"""
         try:
@@ -371,7 +476,9 @@ class Bridge:
             if error:
                 return {"ok": False, "message": error}
             self._apply_session_config(self._session)
-            self._store.save_settings(self._settings.persistable_values())
+            values = self._settings.persistable_values()
+            values[CFG_VERSION_KEY] = CFG_VERSION
+            self._store.save_settings(values)
             return {
                 "ok": True,
                 "message": "设置已保存",
