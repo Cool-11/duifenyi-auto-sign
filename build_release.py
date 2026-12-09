@@ -31,6 +31,9 @@ FORBIDDEN_NAMES = {"duifenyi.ini", "diagnose_cookies.json", "run.log", "run.log.
 FORBIDDEN_DIRS = {"logs"}
 FORBIDDEN_SUFFIXES = (".log", ".ini.bak")
 
+# 随包附带的说明文档（放压缩包根目录，与程序文件夹同级）
+DOC_FILES = ("使用说明.md",)
+
 
 def app_version() -> str:
     """从源码读取版本号，避免包名与程序版本不一致。"""
@@ -84,11 +87,17 @@ def make_zip(version: str) -> Path:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
 
+        # 说明文档不在 dist 里（构建产物里没有它），单独补进程序文件夹：
+        # 用户下载 zip 解压后能直接看到「使用说明.md」，不至于只有一堆文件。
+        for doc in DOC_FILES:
+            source_doc = ROOT / doc
+            if source_doc.is_file():
+                shutil.copy2(source_doc, staging / doc)
+
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(staging.rglob("*")):
                 if path.is_file():
                     archive.write(path, path.relative_to(Path(tmp)))
-
     print(f"→ 已生成 {target.name}（{target.stat().st_size / 1024 / 1024:.1f} MB）")
     if skipped:
         print("→ 已剔除本地状态文件：")
@@ -111,7 +120,11 @@ def verify_zip(path: Path) -> None:
         and (name.endswith("duifenyi.ini") or "/logs/" in name or name.endswith(".log"))
     ]
     has_exe = any(name.endswith("对分易自动签到.exe") for name in names)
-    print(f"→ 校验：{len(names)} 个条目，exe {'存在' if has_exe else '缺失'}")
+    has_doc = any(name.endswith("使用说明.md") for name in names)
+    print(
+        f"→ 校验：{len(names)} 个条目，exe {'存在' if has_exe else '缺失'}，"
+        f"使用说明 {'存在' if has_doc else '缺失'}"
+    )
     if bad:
         raise SystemExit(f"发布包仍含本地状态文件，已中止：{bad}")
     if not has_exe:
