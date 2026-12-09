@@ -31,6 +31,9 @@ FORBIDDEN_NAMES = {"duifenyi.ini", "diagnose_cookies.json", "run.log", "run.log.
 FORBIDDEN_DIRS = {"logs"}
 FORBIDDEN_SUFFIXES = (".log", ".ini.bak")
 
+# 固定文件名的发布包：https://github.com/<owner>/<repo>/releases/latest/download/<此名>
+STABLE_ZIP_NAME = "duifenyi-auto-sign_win64.zip"
+
 # 随包附带的说明文档（放压缩包根目录，与程序文件夹同级）
 DOC_FILES = ("使用说明.md",)
 
@@ -112,6 +115,11 @@ def make_zip(version: str) -> Path:
                 if path.is_file():
                     archive.write(path, path.relative_to(Path(tmp)))
     print(f"→ 已生成 {target.name}（{target.stat().st_size / 1024 / 1024:.1f} MB）")
+    # 额外复制一份「固定文件名」的包：GitHub 的 latest/download/<固定名> 才能长期有效，
+    # 方便自动化脚本与 AI 助手直接引用，不必每次都去查最新版本号。
+    stable = ROOT / STABLE_ZIP_NAME
+    shutil.copy2(target, stable)
+    print(f"→ 已生成稳定名副本 {stable.name}（供 latest/download 链接使用）")
     if skipped:
         print("→ 已剔除本地状态文件：")
         for item in skipped:

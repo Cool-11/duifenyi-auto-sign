@@ -29,6 +29,20 @@
 
 > 需要 Windows 10 1803+ / 11，正常情况下系统自带 WebView2；缺失时仓库根目录有安装包。
 
+### 固定下载地址（可分享给他人或自动化脚本）
+
+```
+https://github.com/Cool-11/duifenyi-auto-sign/releases/latest/download/duifenyi-auto-sign_win64.zip
+```
+
+这个链接永远指向最新版（文件名固定，不随版本号变化）。
+
+### 给 AI 助手 / 自动化用
+
+把仓库链接连同 [AGENT.md](AGENT.md) 一起发给 AI 助手即可：里面写清了环境要求、
+可直接执行的安装命令、成功判据、故障对照表与安全边界。人类用户的使用细节在
+[使用说明.md](使用说明.md)。
+
 ## 隐私与数据
 
 - 登录令牌与账号信息只保存在**程序同目录**的 `duifenyi.ini`，不上传任何第三方；
