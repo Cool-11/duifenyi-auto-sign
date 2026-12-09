@@ -7,6 +7,41 @@
 
 ---
 
+## [1.6.4] - 2026-12-09
+
+修掉「下载解压后一启动就弹 `Failed to resolve Python.Runtime.Loader.Initialize`」。
+
+### 修复
+
+- **修复** 从浏览器下载的 zip 解压后，文件带 Mark-of-the-Web（`Zone.Identifier`），
+  .NET 以「远程来源」为由拒绝加载 pythonnet 的 `Python.Runtime.dll`，表现为启动即弹
+  `Failed to resolve Python.Runtime.Loader.Initialize`，且崩在写日志之前 → 启动时
+  **先清掉本目录所有文件的下载标记再导入 webview**（`main.clear_motw`），无需用户操作
+- **修复** 启动期的界面运行库加载失败此前完全无记录（`import webview` 在模块顶层，
+  异常发生在安装日志钩子之前）→ 改为延迟导入，失败时写 `logs\run.log` 并弹出带
+  处理步骤的中文提示
+- **构建** 发布包附带 `对分易自动签到.exe.config`（`loadFromRemoteSources`），
+  作为清标记之外的第二道保险；`build_release.py` 负责放置并校验它
+
+### 新增
+
+- **新增** `--selftest` 命令行开关：不启界面地检查「清标记 + pythonnet 加载」，退出码
+  0/1 即结论。打包后可用来快速确认运行环境是否正常
+
+### 文档
+
+- 使用说明新增「弹出 Failed to resolve Python.Runtime 怎么办」，含手动解除锁定的三步
+
+### 验证
+
+- 用「给全部 96 个文件打上 Zone.Identifier」的方式复现了用户报的崩溃
+- 修复后同一条件下 `--selftest` 退出码 0，日志：
+  `清理网络下载标记：96 个文件` → `webview / pythonnet 加载成功`
+- 去掉 app.config 只靠清理也能通过（95 个文件），说明是双保险而非单点
+- `python -m unittest discover -s tests` → **90 passed**
+
+---
+
 ## [1.6.3] - 2026-12-09
 
 让「换了新版还是签不上」能自证、能自解。

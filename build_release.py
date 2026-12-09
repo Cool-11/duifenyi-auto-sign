@@ -34,6 +34,11 @@ FORBIDDEN_SUFFIXES = (".log", ".ini.bak")
 # 随包附带的说明文档（放压缩包根目录，与程序文件夹同级）
 DOC_FILES = ("使用说明.md",)
 
+# 必须与 exe 同目录的附加文件：源文件 -> 目标文件名
+# app.config 让 .NET 允许加载「网络下载」来源的 pythonnet 程序集，
+# 文件名必须严格是 "<exe 名>.config"，否则 CLR 不会读取。
+EXTRA_FILES = {"assets/app.config": f"{APP_DIR_NAME}.exe.config"}
+
 
 def app_version() -> str:
     """从源码读取版本号，避免包名与程序版本不一致。"""
@@ -94,6 +99,14 @@ def make_zip(version: str) -> Path:
             if source_doc.is_file():
                 shutil.copy2(source_doc, staging / doc)
 
+        # .NET 配置文件必须与 exe 同目录且同名，否则 CLR 不读它。
+        for source_name, target_name in EXTRA_FILES.items():
+            source_file = ROOT / source_name
+            if source_file.is_file():
+                shutil.copy2(source_file, staging / target_name)
+            else:
+                raise SystemExit(f"缺少必需文件：{source_name}")
+
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(staging.rglob("*")):
                 if path.is_file():
@@ -121,9 +134,11 @@ def verify_zip(path: Path) -> None:
     ]
     has_exe = any(name.endswith("对分易自动签到.exe") for name in names)
     has_doc = any(name.endswith("使用说明.md") for name in names)
+    has_config = any(name.endswith("对分易自动签到.exe.config") for name in names)
     print(
         f"→ 校验：{len(names)} 个条目，exe {'存在' if has_exe else '缺失'}，"
-        f"使用说明 {'存在' if has_doc else '缺失'}"
+        f"使用说明 {'存在' if has_doc else '缺失'}，"
+        f"app.config {'存在' if has_config else '缺失'}"
     )
     if bad:
         raise SystemExit(f"发布包仍含本地状态文件，已中止：{bad}")
